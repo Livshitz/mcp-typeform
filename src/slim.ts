@@ -24,8 +24,12 @@ export function slimResponse(r: Rec) {
     }));
   return {
     response_id: r.response_id,
+    // response_type distinguishes completed vs partial — without it "completions" cannot be counted.
+    response_type: r.response_type,
     submitted_at: r.submitted_at,
     landed_at: r.landed_at,
+    // hidden fields (utm_*, ad_id, fbclid…) are the ONLY place attribution lives; never project them away.
+    hidden: r.hidden,
     answers,
   };
 }
