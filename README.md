@@ -32,6 +32,7 @@ Wire the server into an MCP host (Claude Code, Cursor, …) by adding it to your
 |------|--------|-------------|
 | `/typeform/forms` | GET | List forms (filterable by workspace, searchable) |
 | `/typeform/forms/:id` | GET | Get form details |
+| `/typeform/forms/:id` | PATCH | Edit a form via JSON-pointer ops (backup + verify; `dry_run`) |
 | `/typeform/forms/:id/responses` | GET | Get form responses (paginated, filterable) |
 | `/typeform/forms/:id/responses/:rid` | GET | Get single response by ID |
 | `/typeform/forms/:id/insights` | GET | Get form analytics/insights |

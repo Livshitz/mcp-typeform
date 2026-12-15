@@ -12,6 +12,7 @@ Response endpoints write results to `.mcp-typeform/cache/` and return a summary 
 |------|-------------|
 | `GET /typeform/forms` | Discover form IDs; use **`full=true`** for `settings` (e.g. `is_public`), pagination, **`workspace_id`**, **`sort_by`**, **`order_by`** |
 | `GET /typeform/forms/:id` | Full form definition (fields, logic, settings) |
+| `PATCH /typeform/forms/:id` | Edit a form: `{ ops: [{ path, value, expect? }], dry_run? }`. Backs up the live form to disk, applies JSON-pointer replaces, PUTs the whole form, reads it back (`verified`). Always `dry_run` first and pass `expect` |
 | `GET /typeform/forms/:id/responses` | Paginated responses; **`since`/`until`**; **`response_type`** (started, partial, completed); **`query`**, **`fields`**, **`answered_fields`**, ID filters; **`total_items`** in slim mode |
 | `GET /typeform/forms/:id/responses/:rid` | Single response by ID |
 | `GET /typeform/forms/:id/insights` | Completion rate, avg time, total responses |
@@ -45,6 +46,11 @@ Response endpoints write results to `.mcp-typeform/cache/` and return a summary 
 1. `GET /typeform/forms/:id` → field structure + refs (**`fields`** / **`answered_fields`** filters use refs)
 2. `GET /typeform/forms/:id/insights` → stats
 3. `GET /typeform/forms/:id/responses?full=true` → raw payloads if needed
+
+### Fix a quiz redirect (e.g. hardcoded utm_campaign)
+1. `GET /typeform/forms/:id` → find the `url_redirect` ending: `/thankyou_screens/<i>/properties/redirect_url`
+2. `PATCH` with `dry_run: true`, `ops: [{ path, value: <url with utm_campaign={{hidden:utm_campaign}}>, expect: <current url> }]`
+3. Same call without `dry_run`; check `ok` + `verified`; keep the `backup` path to restore
 
 ### Register a webhook
 1. `POST /typeform/forms/:id/webhooks/my-tag` with `{ url, enabled: true }`

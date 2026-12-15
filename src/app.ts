@@ -5,6 +5,7 @@ import { augmentMcpWithSkillResource } from './mcp/with-skill-resource.ts';
 import { requireToken, typeformApi } from './typeform-api.ts';
 import { slimForms, slimResponse, slimResponses } from './slim.ts';
 import { FileCache } from './file-cache.ts';
+import { applyOp, getAt, stripReadOnly, type FormOp } from './form-ops.ts';
 
 type Rec = Record<string, unknown>;
 
@@ -41,7 +42,7 @@ export function createTypeformMcp() {
   const cache = new FileCache();
   const base = RouterWrapper.getNew('', {
     origin: '*',
-    allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization'],
   });
   const { router } = base;
@@ -88,6 +89,36 @@ export function createTypeformMcp() {
       if (!id) return json({ ok: false, error: 'id required' }, { status: 400 });
       const data = await typeformApi<Rec>(token, `/forms/${id}`);
       return json(data);
+    } catch (e) { return json({ ok: false, error: errMessage(e) }, { status: errStatus(e) }); }
+  });
+
+  // --- Edit a form (targeted ops on the live definition; Typeform only accepts a full PUT) ---
+  base.describeMCP('/typeform/forms/:id', 'PATCH', {
+    description:
+      'Edit a form safely: reads the live form, saves a backup JSON to disk, applies your ops (JSON-pointer replace, e.g. /thankyou_screens/1/properties/redirect_url), PUTs the whole form back and reads it again to verify. Body: { ops: [{ path, value, expect? }], dry_run? }. `expect` (the current value) guards against editing the wrong thing. dry_run=true returns the diff without writing.',
+    params: {
+      id: { description: 'Form ID', type: 'string', required: true },
+      ops: { description: 'Array of { path: JSON pointer, value: new value, expect?: current value }', type: 'array', required: true },
+      dry_run: { description: 'true = show before/after only, no write', type: 'boolean' },
+    },
+    annotations: { destructiveHint: true },
+  });
+  router.patch('/typeform/forms/:id', async (req) => {
+    try {
+      const token = requireToken();
+      const { id } = params(req);
+      if (!id) return json({ ok: false, error: 'id required' }, { status: 400 });
+      const body = (await req.json()) as { ops?: FormOp[]; dry_run?: boolean | string };
+      if (!Array.isArray(body.ops) || !body.ops.length) return json({ ok: false, error: 'ops (non-empty array) required' }, { status: 400 });
+      const live = await typeformApi<Rec>(token, `/forms/${id}`);
+      const next = structuredClone(live);
+      const changes = body.ops.map((op) => applyOp(next, op));
+      if (String(body.dry_run) === 'true') return json({ ok: true, dry_run: true, changes });
+      const backup = cache.write(`form-${id}-backup`, live);
+      await typeformApi<Rec>(token, `/forms/${id}`, { method: 'PUT', body: stripReadOnly(next) });
+      const after = await typeformApi<Rec>(token, `/forms/${id}`);
+      const verified = body.ops.map((op) => ({ path: op.path, ok: JSON.stringify(getAt(after, op.path)) === JSON.stringify(op.value) }));
+      return json({ ok: verified.every((v) => v.ok), changes, verified, backup: backup.file });
     } catch (e) { return json({ ok: false, error: errMessage(e) }, { status: errStatus(e) }); }
   });
 
@@ -274,7 +305,7 @@ export function createTypeformMcp() {
     name: 'mcp-typeform',
     version: '0.2.0',
     instructions:
-      'Typeform: list forms (optional workspace_id, sort_by, order_by; full=true for settings.is_public). Responses: cached to disk by default — tool returns { file, total_items, preview }; use Read on the file path for full data; pass full=true for inline JSON. Pagination via before/after; never mix sort with before/after; use response_type and since/until; total_items reflects filters. Recent submissions may lag ~30min — use webhooks for realtime. Webhook tag is a unique slug. Docs: skill://mcp-typeform/workflow.',
+      'Typeform: list forms (optional workspace_id, sort_by, order_by; full=true for settings.is_public). Responses: cached to disk by default — tool returns { file, total_items, preview }; use Read on the file path for full data; pass full=true for inline JSON. Pagination via before/after; never mix sort with before/after; use response_type and since/until; total_items reflects filters. Recent submissions may lag ~30min — use webhooks for realtime. Webhook tag is a unique slug. Edit a form (e.g. a redirect URL) with patch_typeform_forms_by_id: dry_run first, pass expect; it backs up, PUTs the full form and verifies. Docs: skill://mcp-typeform/workflow.',
   });
 
   augmentMcpWithSkillResource(mcp, {
