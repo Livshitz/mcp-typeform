@@ -9,7 +9,7 @@
     "export-report": "bun run scripts/export-form-period.ts"
   },
   "dependencies": {
-    "edge.libx.js": "^0.6.2"
+    "edge.libx.js": "^0.7.7"
   },
   "devDependencies": {
     "@types/bun": "latest",
